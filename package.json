@@ -20,7 +20,8 @@
     "test": "node --import tsx --test test/parser.test.ts test/redact.test.ts test/search.test.ts test/render.test.ts test/cli.test.ts",
     "test:e2e": "playwright test",
     "check": "tsc --noEmit",
-    "demo:build": "node scripts/build-demo.mjs",
+    "demo:build": "node --import tsx scripts/build-demo.mjs",
+    "demo:screenshot": "npm run demo:build && node scripts/capture-demo.mjs",
     "prepack": "npm run build"
   },
   "keywords": [

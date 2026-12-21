@@ -447,6 +447,8 @@ export function parseJsonl(input: string, options: ParseOptions = {}): ReplaySes
   }
 
   for (const tool of tools.values()) {
+    const fileSpecificTool = /^(Read|read_file|view_image|Write|Edit|MultiEdit|apply_patch|create_file|str_replace.*)$/i.test(tool.name);
+    if (!tool.diffs.length && !fileSpecificTool) continue;
     const path = tool.diffs[0]?.path ?? toolPath(tool.name, tool.input);
     if (!path || path.includes('\n')) continue;
     const activity = fileMap.get(path) ?? {

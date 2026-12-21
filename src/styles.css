@@ -80,7 +80,9 @@ pre { margin: 0; white-space: pre; overflow: auto; }
 }
 .brand { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 720; letter-spacing: -.03em; font-size: 18px; }
 .brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--mint); color: #07130f; font: 800 22px var(--mono); }
+.source-badges { display: flex; align-items: center; gap: 6px; }
 .source-badge { border: 1px solid var(--line); color: var(--ink-2); border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 650; white-space: nowrap; }
+.demo-badge { border: 1px solid color-mix(in srgb, var(--violet) 35%, var(--line)); color: var(--violet); border-radius: 999px; padding: 3px 9px; font-size: 9px; font-weight: 600; white-space: nowrap; }
 .session-heading { min-width: 0; }
 .session-heading h1 { margin: 0; font-size: 13px; line-height: 1.35; font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-heading p { display: flex; align-items: center; gap: 5px; margin: 4px 0 0; color: var(--ink-3); font-size: 10px; white-space: nowrap; }

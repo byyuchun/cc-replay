@@ -219,7 +219,8 @@ function render(): void {
   root.innerHTML = `<div class="app-shell">
     <header class="topbar">
       <div class="brand"><span class="brand-mark">›</span><span>cc-replay</span></div>
-      <span class="source-badge">${escapeHtml(session.sourceLabel)}</span>
+      <div class="source-badges"><span class="source-badge">${escapeHtml(session.sourceLabel)}</span>
+      ${session.synthetic ? '<span class="demo-badge">Synthetic sample</span>' : ''}</div>
       <div class="session-heading"><h1>${escapeHtml(session.title)}</h1><p>${icon('clock', 11)} ${escapeHtml(formatDate(session.createdAt))}${session.gitBranch ? ` <span class="meta-separator">·</span> ${icon('branch', 11)} <span class="branch">${escapeHtml(session.gitBranch)}</span>` : ''}</p></div>
       <div class="top-actions">
         <div class="searchbox" role="search">

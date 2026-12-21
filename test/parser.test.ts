@@ -94,6 +94,21 @@ test('does not invent prices for unknown models and supports overrides', () => {
   assert.equal(custom.stats.costComplete, true);
 });
 
+test('directory searches do not become file activity', () => {
+  const record = {
+    type: 'assistant',
+    message: {
+      id: 'msg_grep_test',
+      model: 'claude-sonnet-4-5',
+      content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'foo', path: '/Users/alice/dev/orbit-api/src' } }],
+    },
+    timestamp: '2026-11-02T10:00:00Z',
+  };
+  const session = parseJsonl(JSON.stringify(record));
+  assert.deepEqual(session.files, []);
+  assert.equal(session.stats.filesChanged, 0);
+});
+
 test('rejects empty and undetectable inputs with actionable errors', () => {
   assert.throws(() => parseJsonl(''), /No valid JSONL/);
   assert.throws(() => parseJsonl('{"hello":"world"}'), /Could not detect/);
