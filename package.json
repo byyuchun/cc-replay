@@ -17,7 +17,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs --watch",
-    "test": "node --import tsx --test test/parser.test.ts test/redact.test.ts test/render.test.ts test/cli.test.ts",
+    "test": "node --import tsx --test test/parser.test.ts test/redact.test.ts test/search.test.ts test/render.test.ts test/cli.test.ts",
     "test:e2e": "playwright test",
     "check": "tsc --noEmit",
     "demo:build": "node scripts/build-demo.mjs",

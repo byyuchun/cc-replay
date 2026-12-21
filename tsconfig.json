@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "scripts/**/*.mjs", "test/**/*.ts", "playwright.config.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.mjs", "test/**/*.ts", "e2e/**/*.ts", "playwright.config.ts"]
 }
