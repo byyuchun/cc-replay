@@ -381,7 +381,9 @@ pre { margin: 0; white-space: pre; overflow: auto; }
 }
 @media (max-width: 520px) {
   .source-badge { display: none; }
+  .brand > span:last-child { display: none; }
   .topbar { grid-template-columns: auto 1fr auto; }
+  .top-actions { grid-column: 3; grid-row: 1; }
   .top-actions { gap: 6px; }
   .top-actions #help-button { display: none; }
   .searchbox { width: clamp(88px, 28vw, 132px); }
@@ -401,12 +403,6 @@ pre { margin: 0; white-space: pre; overflow: auto; }
   .transport-button { width: 26px; }
   .play-button { width: 35px; height: 35px; }
   .timeline-readout #current-time { display: none; }
-}
-@media (max-width: 380px) {
-  .topbar { grid-template-columns: auto 1fr; }
-  .top-actions { grid-column: 1 / -1; grid-row: 3; justify-self: end; }
-  .session-heading { grid-row: 2; }
-  .transcript-toolbar { top: 145px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }

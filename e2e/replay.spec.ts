@@ -105,11 +105,19 @@ test('theme toggle and shortcut dialog work', async ({ page }) => {
   await expect(page.getByRole('dialog')).not.toBeVisible();
 });
 
-test('mobile layout has no horizontal page overflow', async ({ page }) => {
+test('mobile layout stays within the viewport after search and at 320px', async ({ page }) => {
+  await page.keyboard.press('Control+k');
+  await page.locator('#search-input').fill('updated successfully');
+  await page.locator('#search-input').press('Enter');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.event')).toHaveCount(3);
-  const dimensions = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
+  let dimensions = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
   expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width + 1);
+
+  await page.setViewportSize({ width: 320, height: 720 });
+  dimensions = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
+  expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width + 1);
+  await expect(page.getByRole('button', { name: 'Download standalone HTML' })).toBeVisible();
   await page.locator('#timeline-range').fill('1');
   await expect(page.locator('.event.is-current')).toHaveAttribute('id', 'e2');
 });
