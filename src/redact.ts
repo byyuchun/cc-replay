@@ -9,7 +9,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function createRedactor(options: { enabled?: boolean; projectRoots?: string[]; homeDir?: string } = {}): Redactor {
+export function createRedactor(options: { enabled?: boolean; projectRoots?: string[]; homeDir?: string; customPatterns?: string[] } = {}): Redactor {
   let replacements = 0;
   const roots = [...new Set((options.projectRoots ?? []).filter((root) => root && root !== '/'))]
     .sort((a, b) => b.length - a.length)
@@ -74,6 +74,15 @@ export function createRedactor(options: { enabled?: boolean; projectRoots?: stri
       regex: new RegExp(`${escapeRegExp(options.homeDir)}(?=/|[^A-Za-z0-9._~-]|$)`, 'g'),
       replacement: '~',
     });
+  }
+
+  for (const source of options.customPatterns ?? []) {
+    if (!source.trim()) continue;
+    try {
+      patterns.push({ regex: new RegExp(source, 'gi'), replacement: '[redacted-custom]' });
+    } catch (error) {
+      throw new Error(`Invalid --redact-pattern regular expression "${source}": ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   patterns.push(

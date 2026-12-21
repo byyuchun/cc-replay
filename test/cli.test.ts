@@ -50,6 +50,39 @@ test('CLI supports unredacted output and stdin', async (t) => {
   assert.equal(session.redaction.enabled, false);
 });
 
+test('CLI export scrubs credentials, paths and repeatable custom patterns', async (t) => {
+  const directory = await tempDirectory(t);
+  const input = join(directory, 'sensitive.jsonl');
+  const output = join(directory, 'safe.html');
+  const secret = ['ghp', 'f'.repeat(36)].join('_');
+  const record = {
+    type: 'user',
+    cwd: '/Users/alice/dev/private-project',
+    message: {
+      role: 'user',
+      content: `Ship project-nightjar for Acme Corp using ${secret} from /Users/alice/.config/token`,
+    },
+    timestamp: '2026-11-02T10:00:00Z',
+  };
+  await writeFile(input, JSON.stringify(record));
+  await execFileAsync(process.execPath, [
+    cli, input, '-o', output,
+    '--redact-pattern', 'project-nightjar',
+    '--redact-pattern', 'Acme Corp',
+  ]);
+  const html = await readFile(output, 'utf8');
+  for (const value of [secret, 'project-nightjar', 'Acme Corp', '/Users/alice']) {
+    assert.equal(html.includes(value), false, `export must not contain ${value}`);
+  }
+  assert.match(html, /\[redacted-custom\]/);
+  assert.match(html, /\[redacted-github-token\]/);
+
+  await assert.rejects(
+    execFileAsync(process.execPath, [cli, input, '-o', output, '--redact-pattern', '[unterminated']),
+    /Invalid --redact-pattern/,
+  );
+});
+
 test('CLI validates arguments and refuses to overwrite its input', async (t) => {
   const directory = await tempDirectory(t);
   const inputCopy = join(directory, 'session.jsonl');

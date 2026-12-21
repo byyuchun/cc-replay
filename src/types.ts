@@ -90,6 +90,7 @@ export interface ParseOptions {
   homeDir?: string;
   title?: string;
   pricing?: PricingTable;
+  redactPatterns?: string[];
 }
 
 export interface Price {

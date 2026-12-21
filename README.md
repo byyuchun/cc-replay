@@ -2,9 +2,7 @@
 
 **Turn Claude Code and Codex session logs into beautiful, private, self-contained HTML replays.**
 
-`cc-replay` normalizes prompts, reasoning, tool calls, terminal output and file diffs into one shareable timeline. The generated file has no server, no external assets and no tracking.
-
-> Early development: the parser and CLI are available now; the scrubbable player and live demo are coming in the next milestones.
+`cc-replay` normalizes prompts, reasoning, tool calls, terminal output and file diffs into one searchable timeline with playback, token/cost insights and deep links. The generated file has no server, no external assets and no tracking.
 
 ## Quick start
 
@@ -23,7 +21,17 @@ Claude Code transcripts are usually `.jsonl` files under your local projects dir
 
 The CLI scrubs common API tokens, GitHub credentials, bearer tokens, passwords, private keys and absolute local paths before writing HTML. When a transcript contains its working directory, files inside that project become relative paths such as `src/server.ts`.
 
-Use `--no-redact` only for a private local copy. Redaction is defense in depth, not a guarantee that every possible secret format is detected; review the output before publishing it.
+Use `--no-redact` only for a private local copy. For company names, customer names or internal hostnames, repeat `--redact-pattern` with a JavaScript regular expression:
+
+```bash
+node dist/cli.js session.jsonl \
+  --redact-pattern 'acme-corp' \
+  --redact-pattern 'customer-[a-z0-9]+'
+```
+
+The live browser demo can also open local JSONL files, apply additional terms and download a fresh standalone HTML file. Those imports stay in the browser tab.
+
+Redaction is defense in depth, not a guarantee that every possible secret format is detected; review the output before publishing it.
 
 ## What gets measured
 
@@ -51,6 +59,8 @@ cc-replay <session.jsonl> [options]
     --source <auto|claude|codex>
                         Force transcript detection
     --no-redact         Disable secret/path scrubbing
+    --redact-pattern <regex>
+                        Scrub additional text; repeat for multiple patterns
     --title <text>      Override the session title
     --pricing <file>    Add or override model prices
 -h, --help              Show help
