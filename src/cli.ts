@@ -19,6 +19,8 @@ Options
       --source <auto|claude|codex>
                           Force the transcript format
       --no-redact         Keep secrets and local paths (unsafe to share)
+      --redact-pattern <regex>
+                          Scrub additional text; repeat for multiple patterns
       --title <text>      Override the session title
       --pricing <file>    Merge custom model prices (USD / million tokens)
   -h, --help              Show this help
@@ -38,6 +40,7 @@ interface CliOptions {
   output: string;
   source: 'auto' | AgentSource;
   redact: boolean;
+  redactPatterns: string[];
   title?: string;
   pricing?: PricingTable;
 }
@@ -49,7 +52,7 @@ async function readStdin(): Promise<string> {
 }
 
 async function parseArgs(argv: string[]): Promise<CliOptions> {
-  const options: CliOptions = { input: '', output: 'replay.html', source: 'auto', redact: true };
+  const options: CliOptions = { input: '', output: 'replay.html', source: 'auto', redact: true, redactPatterns: [] };
   const positional: string[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -78,6 +81,8 @@ async function parseArgs(argv: string[]): Promise<CliOptions> {
       else throw new Error(`Unknown source "${value}". Use auto, claude, or codex.`);
     } else if (arg === '--no-redact') {
       options.redact = false;
+    } else if (arg === '--redact-pattern') {
+      options.redactPatterns.push(next());
     } else if (arg === '--title') {
       options.title = next();
     } else if (arg === '--pricing') {
@@ -127,6 +132,7 @@ async function main(): Promise<void> {
   const session = parseJsonl(source, {
     source: options.source,
     redact: options.redact,
+    redactPatterns: options.redactPatterns,
     homeDir: homedir(),
     title: options.title,
     pricing: options.pricing,

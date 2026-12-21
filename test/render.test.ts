@@ -17,6 +17,17 @@ test('embeds session data and assets without remote runtime dependencies', () =>
   assert.equal(html.includes('/Users/alice'), false);
 });
 
+test('escapes closing script and style sequences inside inline assets', () => {
+  const session = parseJsonl(fixture);
+  const html = replayDocument(session, {
+    css: 'body { content: "</style><script>window.__css=1</script>"; }',
+    js: 'const marker = "</script><script>window.__js=1</script>";',
+  });
+  assert.equal(html.includes('</script><script>window.__js=1'), false);
+  assert.equal(html.includes('</style><script>window.__css=1'), false);
+  assert.ok(html.includes('<\\/script>'));
+});
+
 test('escapes closing script tags and HTML in transcript data', () => {
   const attack = '</script><script>window.__pwned = true</script><img src=x onerror=alert(1)>';
   const record = {

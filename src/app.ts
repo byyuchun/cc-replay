@@ -4,10 +4,12 @@ import { renderMarkdown } from './markdown.js';
 import { extractCommand } from './diffs.js';
 import { icon } from './icons.js';
 import { searchEvents } from './search.js';
+import { parseJsonl } from './parser.js';
+import { replayDocument } from './template.js';
 
 const dataNode = document.getElementById('session-data');
 if (!dataNode?.textContent) throw new Error('Missing embedded replay data.');
-const session = JSON.parse(dataNode.textContent) as ReplaySession;
+let session = JSON.parse(dataNode.textContent) as ReplaySession;
 document.title = `${session.title} · cc-replay`;
 
 type Filter = 'all' | 'prompts' | 'tools' | 'files' | 'errors';
@@ -20,6 +22,9 @@ let suppressScrollSpyUntil = 0;
 let filter: Filter = 'all';
 let searchHits: ReturnType<typeof searchEvents> = [];
 let activeSearchHit = 0;
+let redactNextImport = true;
+let customRedactionPatterns: string[] = [];
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 function renderDiff(patch: string): string {
   const rows: string[] = [];
@@ -223,7 +228,9 @@ function render(): void {
           <kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd>
           <div id="search-results" class="search-results" hidden></div>
         </div>
-        <span class="privacy-badge" title="${session.redaction.enabled ? `${session.redaction.replacements} values scrubbed` : 'Redaction disabled'}">${icon(session.redaction.enabled ? 'shield' : 'x', 13)} ${session.redaction.enabled ? 'Redacted' : 'Unredacted'}</span>
+        <button id="open-log" class="secondary-button" aria-label="Open a local session log">${icon('upload', 14)} <span>Open log</span></button>
+        <button id="export-html" class="icon-button" aria-label="Download standalone HTML" title="Download standalone HTML">${icon('download', 16)}</button>
+        <button id="privacy-button" class="privacy-badge" aria-label="Privacy and redaction settings" title="Privacy and redaction settings">${icon(session.redaction.enabled ? 'shield' : 'x', 13)} <span class="privacy-label">${session.redaction.enabled ? 'Redacted' : 'Unredacted'}</span></button>
         <button id="help-button" class="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">${icon('keyboard', 16)}</button>
         <button id="theme-toggle" class="icon-button" aria-label="Toggle color theme" title="Toggle theme">${icon(document.documentElement.dataset.theme === 'light' ? 'moon' : 'sun', 16)}</button>
       </div>
@@ -263,6 +270,18 @@ function render(): void {
       <dl><div><dt><kbd>Space</kbd></dt><dd>Play or pause</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next event</dd></div><div><dt><kbd>⌘/Ctrl K</kbd></dt><dd>Search the session</dd></div><div><dt><kbd>/</kbd></dt><dd>Focus search</dd></div><div><dt><kbd>?</kbd></dt><dd>Show this help</dd></div></dl>
       <p>Your transcript never leaves this file. Search and playback run entirely in your browser.</p>
     </dialog>
+    <dialog id="privacy-dialog" class="shortcuts-dialog privacy-dialog">
+      <div class="dialog-head"><h2>Privacy before import</h2><button id="close-privacy" class="icon-button" aria-label="Close privacy settings">${icon('x', 16)}</button></div>
+      <p class="dialog-intro">Files opened here are parsed in this tab and never uploaded. These settings apply to the next session you open or drop here.</p>
+      <label class="check-row"><input id="browser-redact" type="checkbox" checked> <span><strong>Scrub secrets and absolute paths</strong><small>Common credentials become labels; project paths are made relative when possible.</small></span></label>
+      <label class="custom-pattern-label" for="custom-patterns">Additional terms or JavaScript regular expressions <small>One per line. Useful for company names, customer names or internal domains.</small></label>
+      <textarea id="custom-patterns" rows="4" spellcheck="false" placeholder="acme-corp&#10;customer-name"></textarea>
+      <p class="privacy-caveat">Redaction is defense in depth. Review the replay before publishing, and keep the original unredacted file private.</p>
+      <div class="dialog-actions"><button id="save-privacy" class="primary-button">Save settings</button></div>
+    </dialog>
+    <input id="local-file" type="file" accept=".jsonl,.json,.txt" hidden>
+    <div id="drop-overlay" class="drop-overlay" hidden><div>${icon('upload', 30)}<strong>Drop a session to replay</strong><span>Claude Code or Codex JSONL · processed locally</span></div></div>
+    <div id="toast" class="toast" role="status" hidden></div>
   </div>`;
 
   session.events.forEach((event) => {
@@ -540,14 +559,10 @@ function bindEvents(): void {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-result-index]');
     if (button) chooseSearchHit(Number(button.dataset.resultIndex));
   });
-  document.addEventListener('click', (event) => {
-    if (!(event.target as HTMLElement).closest('.searchbox')) closeSearch();
-  });
-
-  const dialog = document.getElementById('shortcuts-dialog') as HTMLDialogElement;
-  document.getElementById('help-button')?.addEventListener('click', () => dialog.showModal());
-  document.getElementById('close-help')?.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+  const shortcuts = document.getElementById('shortcuts-dialog') as HTMLDialogElement;
+  document.getElementById('help-button')?.addEventListener('click', () => shortcuts.showModal());
+  document.getElementById('close-help')?.addEventListener('click', () => shortcuts.close());
+  shortcuts.addEventListener('click', (event) => { if (event.target === shortcuts) shortcuts.close(); });
 
   document.getElementById('theme-toggle')?.addEventListener('click', (event) => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -556,6 +571,114 @@ function bindEvents(): void {
     try { localStorage.setItem('cc-replay-theme', next); } catch { /* optional storage */ }
   });
 
+  bindPortableActions();
+}
+
+function showToast(message: string, isError = false): void {
+  const toast = document.getElementById('toast');
+  if (!toast) return;
+  if (toastTimer) clearTimeout(toastTimer);
+  toast.textContent = message;
+  toast.classList.toggle('toast-error', isError);
+  toast.hidden = false;
+  toastTimer = setTimeout(() => { toast.hidden = true; }, isError ? 7000 : 4500);
+}
+
+function mountSession(next: ReplaySession, preserveIndex = false): void {
+  const previousIndex = currentIndex;
+  stopPlayback();
+  session = next;
+  eventElements.clear();
+  filter = 'all';
+  searchHits = [];
+  activeSearchHit = 0;
+  document.title = `${session.title} · cc-replay`;
+  if (dataNode) dataNode.textContent = JSON.stringify(session);
+  render();
+  bindEvents();
+  setFilter('all', false);
+  const nextIndex = preserveIndex ? Math.min(previousIndex, Math.max(0, session.events.length - 1)) : 0;
+  selectEvent(nextIndex, { scroll: false });
+  if (!preserveIndex) window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+async function openSessionFile(file: File): Promise<void> {
+  if (file.size > 100 * 1024 * 1024) {
+    showToast('That file is larger than 100 MB. Split or trim the JSONL before importing it.', true);
+    return;
+  }
+  try {
+    const text = await file.text();
+    const next = parseJsonl(text, {
+      redact: redactNextImport,
+      redactPatterns: customRedactionPatterns,
+    });
+    mountSession(next);
+    showToast(`${file.name} imported · ${next.stats.events} events · ${next.redaction.replacements} values scrubbed`);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : String(error), true);
+  }
+}
+
+function exportStandaloneHtml(): void {
+  try {
+    const css = document.getElementById('replay-styles')?.textContent ?? '';
+    const js = document.getElementById('replay-app')?.textContent ?? '';
+    if (!css || !js) throw new Error('The current replay assets are unavailable.');
+    const html = replayDocument(session, { css, js });
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const slug = session.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'session';
+    link.href = url;
+    link.download = `${slug}.html`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    showToast('Standalone HTML downloaded. It works offline and contains no remote assets.');
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : String(error), true);
+  }
+}
+
+function bindPortableActions(): void {
+  const fileInput = document.getElementById('local-file') as HTMLInputElement;
+  document.getElementById('open-log')?.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    if (file) void openSessionFile(file);
+    fileInput.value = '';
+  });
+  document.getElementById('export-html')?.addEventListener('click', exportStandaloneHtml);
+
+  const privacy = document.getElementById('privacy-dialog') as HTMLDialogElement;
+  const checkbox = document.getElementById('browser-redact') as HTMLInputElement;
+  const patterns = document.getElementById('custom-patterns') as HTMLTextAreaElement;
+  document.getElementById('privacy-button')?.addEventListener('click', () => {
+    checkbox.checked = redactNextImport;
+    patterns.value = customRedactionPatterns.join('\n');
+    privacy.showModal();
+  });
+  document.getElementById('close-privacy')?.addEventListener('click', () => privacy.close());
+  privacy.addEventListener('click', (event) => { if (event.target === privacy) privacy.close(); });
+  document.getElementById('save-privacy')?.addEventListener('click', () => {
+    const nextPatterns = patterns.value.split('\n').map((line) => line.trim()).filter(Boolean);
+    for (const pattern of nextPatterns) {
+      try { new RegExp(pattern, 'gi'); }
+      catch (error) {
+        showToast(`Invalid regular expression "${pattern}": ${error instanceof Error ? error.message : String(error)}`, true);
+        return;
+      }
+    }
+    redactNextImport = checkbox.checked;
+    customRedactionPatterns = [...new Set(nextPatterns)];
+    privacy.close();
+    showToast(redactNextImport ? 'Redaction enabled for the next import.' : 'Next import will keep raw paths and secrets. Export carefully.');
+  });
+}
+
+function bindGlobalEvents(): void {
   let scrollFrame = 0;
   window.addEventListener('scroll', () => {
     if (scrollFrame) return;
@@ -575,22 +698,28 @@ function bindEvents(): void {
     });
   }, { passive: true });
 
+  document.addEventListener('click', (event) => {
+    if (!(event.target as HTMLElement).closest('.searchbox')) closeSearch();
+  });
+
   document.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement;
     const typing = /INPUT|TEXTAREA|SELECT/.test(target.tagName) || target.isContentEditable;
+    const searchInput = document.getElementById('search-input') as HTMLInputElement | null;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      searchInput.focus();
-      searchInput.select();
+      searchInput?.focus();
+      searchInput?.select();
       return;
     }
     if (typing || target.closest('dialog')) return;
+    const dialog = document.getElementById('shortcuts-dialog') as HTMLDialogElement | null;
     if (event.key === '/' && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
-      searchInput.focus();
+      searchInput?.focus();
     } else if (event.key === '?' && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
-      dialog.showModal();
+      dialog?.showModal();
     } else if (event.code === 'Space' && !target.closest('button, a, summary')) {
       event.preventDefault();
       togglePlayback();
@@ -606,6 +735,36 @@ function bindEvents(): void {
       if (previous !== null) selectEvent(previous, { scroll: true });
     }
   });
+
+  let dragDepth = 0;
+  const overlay = () => document.getElementById('drop-overlay');
+  window.addEventListener('dragenter', (event) => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    dragDepth += 1;
+    const node = overlay();
+    if (node) node.hidden = false;
+  });
+  window.addEventListener('dragover', (event) => {
+    if (event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }
+  });
+  window.addEventListener('dragleave', (event) => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) { const node = overlay(); if (node) node.hidden = true; }
+  });
+  window.addEventListener('drop', (event) => {
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    dragDepth = 0;
+    const node = overlay();
+    if (node) node.hidden = true;
+    const file = event.dataTransfer.files[0];
+    if (file) void openSessionFile(file);
+  });
 }
 
 try {
@@ -614,6 +773,7 @@ try {
 } catch { /* optional storage */ }
 render();
 bindEvents();
+bindGlobalEvents();
 setFilter('all', false);
 const hashIndex = session.events.findIndex((event) => `#${event.id}` === location.hash);
 selectEvent(hashIndex >= 0 ? hashIndex : 0, { scroll: hashIndex >= 0, smooth: false });

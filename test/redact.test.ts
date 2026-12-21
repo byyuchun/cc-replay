@@ -74,6 +74,15 @@ test('walks every normalized string, including tool output and object keys', () 
   assert.match(serialized, /redacted-github-token/);
 });
 
+test('custom patterns scrub project names and invalid expressions are rejected', () => {
+  const redactor = createRedactor({ customPatterns: ['project-nightjar', 'Acme Corp'] });
+  const clean = redactor.scrub('project-nightjar is built for Acme Corp and acme corp.');
+  assert.equal(clean.includes('nightjar'), false);
+  assert.equal(clean.includes('Acme'), false);
+  assert.match(clean, /\[redacted-custom\]/);
+  assert.throws(() => createRedactor({ customPatterns: ['[unterminated'] }).scrub('x'), /Invalid --redact-pattern/);
+});
+
 test('can be disabled without changing the normalized data', () => {
   const redactor = createRedactor({ enabled: false });
   assert.equal(redactor.scrub('/Users/alice/private.txt'), '/Users/alice/private.txt');

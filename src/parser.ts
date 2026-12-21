@@ -176,6 +176,7 @@ export function parseJsonl(input: string, options: ParseOptions = {}): ReplaySes
     enabled: options.redact !== false,
     projectRoots,
     homeDir: options.homeDir,
+    customPatterns: options.redactPatterns,
   });
   const pricing = { ...DEFAULT_PRICING, ...(options.pricing ?? {}) };
 

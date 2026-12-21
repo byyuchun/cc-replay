@@ -1,17 +1,19 @@
 import { test, expect } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
+const fixture = resolve('test/fixtures/claude-basic.jsonl');
+const codexFixture = resolve('test/fixtures/codex-basic.jsonl');
 const output = resolve('.tmp/e2e-player.html');
 
 test.beforeAll(async () => {
   await mkdir('.tmp', { recursive: true });
   await execFileAsync(process.execPath, [
     resolve('dist/cli.js'),
-    resolve('test/fixtures/claude-basic.jsonl'),
+    fixture,
     '-o', output,
   ]);
 });
@@ -110,4 +112,78 @@ test('mobile layout has no horizontal page overflow', async ({ page }) => {
   expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width + 1);
   await page.locator('#timeline-range').fill('1');
   await expect(page.locator('.event.is-current')).toHaveAttribute('id', 'e2');
+});
+
+test('imports Codex locally and replaces the current session', async ({ page }) => {
+  await page.locator('#local-file').setInputFiles(codexFixture);
+  await expect(page.locator('h1')).toContainText('Patch the empty state');
+  await expect(page.locator('.source-badge')).toHaveText('Codex');
+  await expect(page.locator('.event')).toHaveCount(2);
+  await expect(page.locator('.file-diff')).toHaveCount(1);
+  await expect(page.locator('#toast')).toContainText('imported');
+});
+
+test('custom browser redaction applies before display and export', async ({ page }) => {
+  await page.getByRole('button', { name: 'Privacy and redaction settings' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.locator('#custom-patterns').fill('orbit');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await page.locator('#local-file').setInputFiles(fixture);
+  await expect(page.locator('h1')).toContainText('[redacted-custom]');
+  const data = await page.locator('#session-data').textContent();
+  expect(data).not.toContain('orbit');
+  expect(data).not.toContain('/Users/alice');
+});
+
+test('invalid local logs show an actionable error without replacing the session', async ({ page }) => {
+  await page.locator('#local-file').setInputFiles({
+    name: 'broken.jsonl',
+    mimeType: 'application/x-jsonlines',
+    buffer: Buffer.from('not json\n'),
+  });
+  await expect(page.locator('#toast')).toContainText('No valid JSONL records');
+  await expect(page.locator('.event')).toHaveCount(3);
+});
+
+test('exports a working standalone HTML replay', async ({ page }) => {
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download standalone HTML' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/health-endpoint.*\.html$/);
+  const exportedPath = resolve('.tmp/exported-replay.html');
+  await download.saveAs(exportedPath);
+
+  const exported = await page.context().newPage();
+  const errors: string[] = [];
+  exported.on('pageerror', (error) => errors.push(error.message));
+  await exported.goto(`file://${exportedPath}`);
+  await expect(exported.locator('.event')).toHaveCount(3);
+  await expect(exported.locator('.file-diff')).toHaveCount(1);
+  await exported.getByRole('button', { name: 'Play replay' }).click();
+  await expect(exported.locator('#timeline-range')).not.toHaveValue('0');
+  expect(errors).toEqual([]);
+  await exported.close();
+});
+
+test('sanitizes transcript HTML and makes no remote requests', async ({ page }) => {
+  const attack = '</script><script>window.__pwned = true</script><img src="https://evil.example/track.png" onerror="window.__pwned = true"><a href="javascript:window.__pwned=true">click</a>';
+  const malicious = {
+    type: 'user',
+    cwd: '/Users/alice/dev/orbit-api',
+    message: { role: 'user', content: attack },
+    timestamp: '2026-11-02T10:00:00Z',
+  };
+  const input = resolve('.tmp/xss-session.jsonl');
+  const output = resolve('.tmp/xss-replay.html');
+  await writeFile(input, JSON.stringify(malicious));
+  await execFileAsync(process.execPath, [resolve('dist/cli.js'), input, '-o', output]);
+  const remoteRequests: string[] = [];
+  page.on('request', (request) => { if (/^https?:/.test(request.url())) remoteRequests.push(request.url()); });
+  await page.goto(`file://${output}`);
+  await expect(page.locator('.event')).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { __pwned?: boolean }).__pwned)).toBeUndefined();
+  await expect(page.locator('.message-body script, .message-body img')).toHaveCount(0);
+  const href = await page.locator('.message-body a').getAttribute('href');
+  expect(href ?? '').not.toMatch(/^\s*javascript/i);
+  expect(remoteRequests).toEqual([]);
 });

@@ -37,7 +37,7 @@ export function replayDocument(session: ReplaySession, assets: DocumentAssets): 
 </html>`;
 
   return html
-    .replace('__CSS__', () => assets.css)
+    .replace('__CSS__', () => assets.css.replaceAll('</style', '<\\/style'))
     .replace('__SESSION_JSON__', () => safeJson(session))
-    .replace('__JS__', () => assets.js);
+    .replace('__JS__', () => assets.js.replaceAll('</script', '<\\/script'));
 }
