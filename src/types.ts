@@ -78,6 +78,7 @@ export interface ReplaySession {
   files: FileActivity[];
   stats: SessionStats;
   warnings: string[];
+  synthetic?: boolean;
   redaction: {
     enabled: boolean;
     replacements: number;
